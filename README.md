@@ -4,7 +4,10 @@ Two courses share one site. The **default page is MTH028 (Linear Algebra I)**;
 the top bar of each course links to the other one, so you can switch at any
 time without losing your place.
 
-**Live:** <http://183.66.27.19:58621/> (server listens on port 8088)
+**Live:** <http://114.55.102.209/> (Aliyun Ubuntu 24.04, `mth026.service` listens on :80)
+
+The previous box (`183.66.27.19:58621`) is unreachable since 2026-12-05; this one
+replaces it and starts with an empty database, so accounts must be registered again.
 
 **Maintainer docs:** [`TECH.md`](TECH.md) — runtime flow, every API endpoint, the
 data model, the build pipeline, deployment steps and the list of traps. Read that
@@ -405,10 +408,12 @@ scp deploy-mth026.service user@host:/etc/systemd/system/mth026.service
 ssh user@host 'systemctl daemon-reload && systemctl enable --now mth026'
 ```
 
-`deploy-mth026.service` binds `0.0.0.0:8088`; the host maps that to
-`183.66.27.19:58621` on its elastic public IP. The service creates the schema on
-first start and restarts on failure. Text responses are gzipped (`index.html`
-259 KB → 65 KB) and the two crop folders are served `immutable` for 30 days.
+`mth026.service` binds `0.0.0.0:80` directly (no port mapping, no nginx); the unit
+lives at `/etc/systemd/system/mth026.service` and reads `/opt/mth026/data/app.db`.
+The service creates the schema on first start and restarts on failure. Text
+responses are gzipped (`bank.js` 469 KB → 81 KB) and the two crop folders are
+served with a long cache. Deploy with `sh deploy_mth028_alicloud.sh`
+(add `--backend` when the question set or the API changed).
 
 ## Regenerating / 重新生成
 

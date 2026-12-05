@@ -486,27 +486,32 @@ HJT/3-N.pdf            → quiz = 60+N  (61..75) → id = quiz*1000 + qno     (6
 
 ## 9. 部署
 
-线上：`http://183.66.27.19:58621/`（弹性公网）→ 容器 `183.66.27.19:21491` SSH → 本机 8088。
+线上：`http://114.55.102.209/`（阿里云 ECS，Ubuntu 24.04.5，2C/1.7G）。
+`mth026.service` 直接监听 `0.0.0.0:80`（无 nginx、无端口映射），22 端口 SSH，
+安全组已放行 80。旧机 `183.66.27.19:58621` 自 2026-12-05 起 SSH 拒绝、站点 502，
+已停用；新机数据库是空的，老账号无法迁过来（老机器若还能救回，只需拷 `app.db`）。
 
 ```
-/var/www/mth026/            静态根（index.html, bank.js, img/, katex/, mth026.html, q/, pq/）
-/opt/mth026/server.py       后端
+/var/www/mth026/            静态根（index.html, app.css, bank.js, img/, katex/, mth026.html, admin.html）
+/opt/mth026/server.py       后端（纯标准库）
 /opt/mth026/data/app.db     SQLite
+/opt/mth026/bank_index.json     026 后台答案索引
 /opt/mth026/bank_index28.json   028 后台答案索引（由 build/export_bank_index.py 生成）
-/opt/mth026/admin.env       后台密码（MTH026_ADMIN_PW=...）
+/etc/systemd/system/mth026.service   单元，Environment= 里带 ROOT/DB/PORT/ADMIN_PW/两个索引路径
+/var/log/mth026.log         日志（logrotate 每周轮转，保留 4 份）
 systemctl {status,restart} mth026
 ```
 
 典型发布（只推静态，不碰数据库）：
 
 ```bash
-export SSHPASS='***' SSH_ASKPASS=/tmp/askpass.sh SSH_ASKPASS_REQUIRE=force DISPLAY=:0
-rsync -az -e "ssh -p 21491" bank.js index.html root@183.66.27.19:/var/www/mth026/
-rsync -az --delete -e "ssh -p 21491" img/q/ root@183.66.27.19:/var/www/mth026/img/q/
-rsync -az --delete -e "ssh -p 21491" img/a/ root@183.66.27.19:/var/www/mth026/img/a/
-# 题库结构变了才需要下面两步：
-rsync -az -e "ssh -p 21491" mth028/out/bank_index28.json root@183.66.27.19:/opt/mth026/bank_index28.json
-ssh -p 21491 root@183.66.27.19 "systemctl restart mth026"
+SSHPASS='***' sh deploy_mth028_alicloud.sh            # 只推静态，不重启
+SSHPASS='***' sh deploy_mth028_alicloud.sh --backend  # 题库/接口变了：连 server.py + 索引一起推并重启
+
+# 等价的手工命令（端口 22，DEST=/var/www/mth026）：
+rsync -az -e ssh bank.js index.html app.css root@114.55.102.209:/var/www/mth026/
+rsync -az --delete -e ssh img/q/ root@114.55.102.209:/var/www/mth026/img/q/
+rsync -az --delete -e ssh img/a/ root@114.55.102.209:/var/www/mth026/img/a/
 ```
 
 **三条铁律**
@@ -576,9 +581,9 @@ rm -f __test.html
 ### 10.3 线上核对
 
 ```bash
-curl -s http://183.66.27.19:58621/api/health                     # {"ok":true,"port":8088}
-curl -s http://183.66.27.19:58621/bank.js | head -c 120           # total 应为当前题量
-curl -sI http://183.66.27.19:58621/img/q/p3-13.png | grep -i cache # 应为 no-cache
+curl -s http://114.55.102.209/api/health                          # {"ok":true,"port":80}
+curl -s http://114.55.102.209/bank.js | head -c 120                # total 应为当前题量
+curl -sI http://114.55.102.209/img/q/p3-13.png | grep -i cache # 应为 no-cache
 ```
 
 后台接口（需要密码，建议在服务器本机跑，避免密码外泄）：
