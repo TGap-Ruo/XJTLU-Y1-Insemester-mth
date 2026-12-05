@@ -358,6 +358,43 @@ button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
   .pv-hd2 h2{font-size:19px}
   .pv-ft .btn{padding:8px 12px}
 }
+
+/* ---------- 题号表（与 MTH028 同一套交互） ---------- */
+.qn-wrap{max-width:1180px;padding-top:18px;display:grid;grid-template-columns:232px minmax(0,1fr);gap:18px;align-items:start}
+.qn-wrap .qwrap{max-width:none;margin:0 0 40px;min-height:0;justify-content:flex-start}
+.qn-side{position:sticky;top:70px}
+@media(min-width:981px){.qn-side .ex-grid{max-height:calc(100vh - 320px);overflow:auto}}
+.qn-act{width:100%;justify-content:center;margin-top:6px}
+.ex-side{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 12px 10px;box-shadow:var(--sh)}
+.ex-side-hd{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:9px;font-size:12px;font-weight:700;color:var(--ink2)}
+.ex-side-hd b{font-size:13px;color:var(--pri);font-variant-numeric:tabular-nums}
+.ex-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.ex-cell{height:34px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink2);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
+.ex-cell:hover{border-color:#a9c6e4;background:#f7fbff;color:var(--pri)}
+.ex-cell.ok{background:var(--green-bg);border-color:var(--green-line);color:var(--green)}
+.ex-cell.bad{background:var(--red-bg);border-color:var(--red-line);color:var(--red)}
+.ex-cell.cur{box-shadow:inset 0 0 0 2px var(--pri2);border-color:var(--pri2);color:var(--pri)}
+.ex-legend{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 4px;font-size:10.5px;color:var(--ink4)}
+.ex-legend span{display:inline-flex;align-items:center;gap:4px}
+.ex-legend .sw{width:9px;height:9px;border-radius:3px;border:1px solid var(--line);display:inline-block}
+.ex-legend .sw.ok{background:var(--green-bg);border-color:var(--green-line)}
+.ex-legend .sw.bad{background:var(--red-bg);border-color:var(--red-line)}
+.ex-note{font-size:10.5px;line-height:1.5;color:var(--ink3);margin:8px 0 0}
+.pv-split{display:grid;grid-template-columns:232px minmax(0,1fr);gap:18px;align-items:start;margin-top:14px}
+.pv-side{position:sticky;top:70px}
+.qn-map{max-height:calc(100vh - 300px);overflow:auto;padding-right:2px;margin:0 -2px}
+.qn-grp{display:flex;align-items:baseline;gap:6px;margin:9px 0 4px;padding-left:2px;font-size:10.5px;color:var(--ink4);min-width:0}
+.qn-grp:first-child{margin-top:0}
+.qn-grp b{font-size:11px;color:var(--ink2);font-variant-numeric:tabular-nums;flex:0 0 auto}
+.qn-grp span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pv-side .ex-grid{grid-template-columns:repeat(5,1fr);gap:5px}
+.pv-side .ex-cell{height:29px;font-size:11.5px}
+.pv-main{min-width:0}
+@media(max-width:980px){
+  .qn-wrap,.pv-split{grid-template-columns:1fr;gap:12px}
+  .qn-side,.pv-side{position:sticky;top:58px;z-index:20;order:-1}
+  .qn-map{max-height:132px}
+}
 </style>
 </head>
 <body>
@@ -856,11 +893,16 @@ function cycleState(){
   if(!store.cyc || !store.cyc.seen) store.cyc={n:(store.cyc&&store.cyc.n)||1, seen:{}};
   return store.cyc;
 }
-function cycleInfo(){ const c=cycleState(); return {n:c.n||1, seen:Object.keys(c.seen).length, all:SECS.length}; }
+function roundGroupCount(){
+  const sk=skips();
+  const n=SECS.filter(s=>secIds(s).length && !sk.s[s.id]).length;
+  return Math.max(1, n);
+}
+function cycleInfo(){ const c=cycleState(); return {n:c.n||1, seen:Object.keys(c.seen).length, all:roundGroupCount()}; }
 function markCycle(sec){
   const c=cycleState();
   c.seen[sec]=1;
-  if(Object.keys(c.seen).length>=SECS.length){ c.n=(c.n||1)+1; c.seen={}; return true; }
+  if(Object.keys(c.seen).length>=roundGroupCount()){ c.n=(c.n||1)+1; c.seen={}; return true; }
   return false;
 }
 
@@ -943,18 +985,32 @@ function pickSmart(){
   const ds=pool.map(s=>diag(s.id));
   // phase 1 — one pass through every topic, syllabus order
   const un=ds.filter(d=>d.done===0);
+  /* 未做的小节若整组都被 12h 单题跳过池遮住，阶段 1 会永远卡住（x/25 差一个）：
+     清掉跳过池再试一次 */
+  if(un.length && !un.some(d=>pickFrom(d,sk))){
+    store.skip={q:{},s:{}}; save(true); sk=skips();
+  }
   for(const d of un){
     const c=pickFrom(d,sk);
     if(c) return {id:c.id, why:whyText(d,c), phase:1, sec:d.id, kind:c.kind};
   }
-  // phase 2 — everything ranked, mistakes first
+  // phase 2 — only the topics this round has not served yet, weakest first
+  const cyc=cycleState();
+  const answered=ds.filter(d=>d.done>0);
+  const pending=answered.filter(d=>!cyc.seen[d.id]);
   let best=null, bestSc=-9e9;
-  for(const d of ds){
-    if(d.done===0) continue;
-    const c=pickFrom(d,sk); if(!c) continue;
-    const sc=weakness(d);
-    if(sc>bestSc){ bestSc=sc; best={d,c}; }
+  const rank=set=>{
+    for(const d of set){
+      const c=pickFrom(d,sk); if(!c) continue;
+      const sc=weakness(d);
+      if(sc>bestSc){ bestSc=sc; best={d,c}; }
+    }
+  };
+  rank(pending);
+  if(!best && pending.length){
+    store.skip={q:{},s:{}}; save(true); sk=skips(); rank(pending);
   }
+  if(!best) rank(answered);
   if(best) return {id:best.c.id, why:whyText(best.d,best.c), phase:2, sec:best.d.id, kind:best.c.kind};
   return null;
 }
@@ -1031,19 +1087,93 @@ function start(mode){
 /* skip controls — smart round only. Both are remembered for 12 h so the same
    item or topic is not immediately handed back to you. */
 function skipQ(){
-  const id=round.list[round.i];
-  addSkip('q', id);
-  toast('Skipped · 已跳过这题');
-  start('smart');
+  const id=round.list[round.i], q=BYID[id];
+  if(!q){ advance(); return; }
+  /* 与 MTH028 一致：跳过 = 这题我会，直接记一条「答对」，不再进 12h 跳过池。
+     没有印刷答案的 P 题无法判对，退回原来的「暂时跳过」。 */
+  if(q.a){
+    store.h[id]={a:q.a, ok:true, t:Date.now()};
+    logMiss(id, true);
+    store.streak++; if(store.streak>store.best) store.best=store.streak;
+    save();
+    toast('Skipped · recorded as correct · 已跳过并记为答对');
+  } else {
+    addSkip('q', id);
+    toast('Skipped · 已跳过这题');
+  }
+  if(round.mode==='smart') start('smart'); else advance();
 }
 function skipSec(){
   const id=round.list[round.i], q=BYID[id], sec=q.s;
   addSkip('s', sec);
-  const done=markCycle(sec); save();
+  /* 被跳过的小节会离开本轮抽题池；若再算「已过」，本轮会提前收尾、下一轮永远差一个 */
+  save();
   toast('Skipping '+(SECMAP[sec]? SECMAP[sec].en : sec)+' · 暂时跳过这类');
-  if(done) toast('Round complete — mistakes go first · 本轮完成，错题优先');
   start('smart');
 }
+
+/* ---------- 考点练习：左侧题号表 + 跳转（与 MTH028 对齐） ---------- */
+function drillMode(){ return round.mode==='topic'; }
+function drillOrder(ids){
+  const fresh=[], miss=[], good=[];
+  ids.forEach(id=>{ const r=store.h[id]; if(!r) fresh.push(id); else if(!r.ok) miss.push(id); else good.push(id); });
+  return fresh.concat(miss, good);
+}
+function drillStats(){
+  let fresh=0, ok=0, bad=0;
+  round.list.forEach(id=>{ const r=store.h[id]; if(!r) fresh++; else if(r.ok) ok++; else bad++; });
+  return {n:round.list.length, fresh, ok, bad, answered:ok+bad};
+}
+function drillTag(it){ return it.pq===1? ('P'+it.p) : ('Q'+it.id); }
+function drillSideHtml(){
+  const st=drillStats();
+  const cells=round.list.map((id,k)=>{
+    const it=BYID[id]||{}, r=store.h[id];
+    let cls=!r? 'new' : (r.ok? 'ok':'bad');
+    if(k===round.i) cls+=' cur';
+    const state=!r? '未做 · not tried' : (r.ok? '已做对 · correct':'做过错 · missed');
+    return `<button class="ex-cell ${cls}" onclick="jumpTo(${k})" title="${drillTag(it)} · ${it.s||''} · ${state}">${it.pq===1? it.p : id}</button>`;
+  }).join('');
+  return `<aside class="ex-side qn-side">
+    <div class="ex-side-hd"><span>Questions<span class="tz"> 题目</span></span><b>${st.fresh} 未做</b></div>
+    <div class="ex-grid">${cells}</div>
+    <div class="ex-legend"><span><i class="sw"></i>未做</span><span><i class="sw ok"></i>做对</span>
+      <span><i class="sw bad"></i>做过错</span><span><i class="sw cur"></i>当前</span></div>
+    <p class="ex-note">点题号回看那一题 · click a number to jump</p>
+    <button class="btn ghost sm qn-act" onclick="skipDrill()">Skip <span class="zhx">跳过这题</span></button>
+    <button class="btn ghost sm qn-act" onclick="route('home')">Exit <span class="zhx">退出</span></button>
+  </aside>`;
+}
+/* 回看：把上次作答放回卡上；没有自动答案的 P 题返回 false */
+function replayAttempt(it){
+  const r=store.h[it.id]; if(!r) return false;
+  if(!it.a || !r.a) return false;
+  round.picked=String(r.a).toUpperCase();
+  round.replay=true;
+  return true;
+}
+function jumpTo(k){
+  k=+k; if(!(k>=0 && k<round.list.length)) return;
+  round.i=k; round.picked=null; round.replay=false; round.marked=false;
+  const it=BYID[round.list[k]]; if(it) replayAttempt(it);
+  viewQuiz(); renderMath();
+  try{ window.scrollTo(0,0); }catch(e){}
+}
+function retryCurrent(){
+  round.picked=null; round.replay=false; round.marked=false;
+  viewQuiz(); renderMath();
+}
+function skipDrill(){
+  const n=round.list.length, start=round.i;
+  for(let step=1; step<=n; step++){
+    const k=(start+step)%n;
+    if(k===start) break;
+    if(!store.h[round.list[k]]){ jumpTo(k); toast('跳到没做过的题 · jumped to an untouched one'); return; }
+  }
+  if(start+1<n){ jumpTo(start+1); toast('没有未做的题了，已到下一题 · no untouched left'); }
+  else toast('这个考点都做过了 · every question here has an attempt');
+}
+
 function startPq(n){
   // same weighting as the smart engine: weakest topic first, unseen item first
   const rank = SECS.map(s=>{ const st=secStat(s.id); return {id:s.id, gap: st.done? 1-st.acc : 1.45}; })
@@ -1060,23 +1190,22 @@ function startPq(n){
   route('quiz');
 }
 function startTopicPq(id){
-  const list=(PQBYSEC[id]||[]).slice().sort((a,b)=>(store.h[a]?1:0)-(store.h[b]?1:0)).slice(0,12);
+  const list=drillOrder((PQBYSEC[id]||[]).slice()).slice(0,12);
   if(!list.length){ toast('That topic was never served as a quiz item.'); return; }
-  round={list, i:0, mode:'pq', picked:null, done:false, t0:Date.now()};
+  round={list, i:0, mode:'topic', picked:null, done:false, t0:Date.now(), ok:0, ans:0, replay:false};
   route('quiz');
 }
 function startTopic(id){
-  const s=SECMAP[id]; const list=[];
-  for(const i of secIds(s)) list.push(i);
-  round={list, i:0, mode:'topic', picked:null, done:false, t0:Date.now(), ok:0, ans:0};
+  const s=SECMAP[id];
+  const list=drillOrder(secIds(s));
+  round={list, i:0, mode:'topic', picked:null, done:false, t0:Date.now(), ok:0, ans:0, replay:false};
   route('quiz');
 }
 /* mastery row: the topic as measured — graded items first, then its originals */
 function startTopicAll(id){
-  const list=(ALLBYSEC[id]||[]).slice()
-    .sort((a,b)=>(store.h[a]?1:0)-(store.h[b]?1:0) || (a-b));
+  const list=drillOrder((ALLBYSEC[id]||[]).slice());
   if(!list.length){ toast('Nothing in this topic.'); return; }
-  round={list, i:0, mode:'topic', picked:null, done:false, t0:Date.now(), ok:0, ans:0};
+  round={list, i:0, mode:'topic', picked:null, done:false, t0:Date.now(), ok:0, ans:0, replay:false};
   route('quiz');
 }
 
@@ -1196,13 +1325,14 @@ function viewQuiz(){
   if(q && q.pq) return viewPq();
   const rec=store.h[id];
   const solo = round.mode==='smart' && round.list.length===1;
+  const drill = drillMode();
   const cy=cycleInfo();
   const covered = cy.seen;
   const pct = solo ? Math.round(covered/SECS.length*100)
                    : Math.round(((round.i)/round.list.length)*100);
   const phase = untouchedSecs().length? 1:2;
   const progLabel = solo
-    ? 'Phase '+phase+' · '+covered+'/'+SECS.length+' topics'
+    ? 'Round '+cy.n+' · '+covered+'/'+cy.all+' topics'
     : (round.i+1) + '/' + round.list.length;
   const letters=['A','B','C','D','E'];
   const picked = round.picked;
@@ -1216,7 +1346,7 @@ function viewQuiz(){
       </div>
     </div>` : '';
   document.getElementById('view').innerHTML = `
-  <div class="wrap"><div class="qwrap">
+  <div class="wrap${drill?' qn-wrap':''}">${drill? drillSideHtml():''}<div class="qwrap">
     ${solo && round.why? `<div class="why"><span class="tag">Why this one · 为什么推这题</span>
       <span>${round.why}</span></div>`:''}
     <div class="qcard">
@@ -1240,6 +1370,8 @@ function viewQuiz(){
       <button class="btn ghost" onclick="route('home')">Exit <span class="zhx">退出</span></button>
       ${solo? `<button class="btn ghost sm" onclick="skipQ()">Skip question <span class="zhx">跳过这题</span></button>
       <button class="btn ghost sm" onclick="skipSec()">Skip topic <span class="zhx">跳过这类</span></button>`:''}
+      ${drill? `<button class="btn ghost sm" onclick="skipDrill()" title="跳到还没做过的题 · no record is written">Skip <span class="zhx">跳过这题</span></button>`:''}
+      ${round.replay? `<button class="btn ghost sm" onclick="retryCurrent()">Retry <span class="zhx">重做这题</span></button>`:''}
       <div class="spacer" style="flex:1"></div>
       ${shown? (solo
         ? `<button class="btn pri" onclick="start('smart')">Next question &rarr;</button>`
@@ -1286,6 +1418,7 @@ function viewPq(){
   // inside a smart round the originals are served one at a time, mixed with the
   // graded items, so grading must hand over to "next" instead of ending a round
   const solo = round.mode==='smart' && round.list.length===1;
+  const drill = drillMode();
   const selfGraded = solo && round.marked;   // only the fallback path uses this
   const canNext = auto? shown : selfGraded;  // auto is done as soon as a letter is picked
   const cy = cycleInfo();
@@ -1331,7 +1464,7 @@ function viewPq(){
     </div>`;
   }
   document.getElementById('view').innerHTML = `
-  <div class="wrap"><div class="qwrap">
+  <div class="wrap${drill?' qn-wrap':''}">${drill? drillSideHtml():''}<div class="qwrap">
     ${solo && round.why? `<div class="why"><span class="tag">Why this one · 为什么推这题</span>
       <span>${round.why}</span></div>`:''}
     <div class="qcard">
@@ -1341,7 +1474,7 @@ function viewPq(){
         ${starBtn(id)}
         <div class="qprog" title="Round ${cy.n} · 第 ${cy.n} 轮">
           <span class="muted" style="font-size:12px">${solo
-          ? 'Phase '+(untouchedSecs().length?1:2)+' · '+cy.seen+'/'+SECS.length+' topics'
+          ? 'Round '+cy.n+' · '+cy.seen+'/'+cy.all+' topics'
           : 'Originals · '+(round.i+1)+'/'+round.list.length}</span>
           <span class="track"><i style="width:${solo
             ? Math.round((SECS.length-unLeft)/SECS.length*100)
@@ -1355,6 +1488,8 @@ function viewPq(){
       <button class="btn ghost" onclick="route('home')">Exit <span class="zhx">退出</span></button>
       ${solo? `<button class="btn ghost sm" onclick="skipQ()">Skip question <span class="zhx">跳过这题</span></button>
       <button class="btn ghost sm" onclick="skipSec()">Skip topic <span class="zhx">跳过这类</span></button>`:''}
+      ${drill? `<button class="btn ghost sm" onclick="skipDrill()" title="跳到还没做过的题 · no record is written">Skip <span class="zhx">跳过这题</span></button>`:''}
+      ${round.replay? `<button class="btn ghost sm" onclick="retryCurrent()">Retry <span class="zhx">重做这题</span></button>`:''}
       <div class="spacer" style="flex:1"></div>
       ${shown? (solo
         ? (canNext? `<button class="btn pri" onclick="start('smart')">Next question &rarr;</button>`: '')
@@ -1759,7 +1894,7 @@ function startSingle(id){
 /* ---------- preview / favourites board ----------
    Pure browsing: answers are shown immediately; nothing is answered or scored.
    viewFav reuses the same renderer with the data source limited to starred ids. */
-let pvType='all', pvCh='all', pvQ='', pvPage=0, pvScope='all', pvMode='preview';
+let pvType='all', pvCh='all', pvQ='', pvPage=0, pvIdx=0, pvScope='all', pvMode='preview';
 const PV_PER=6;
 function pvEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;')
   .replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
@@ -1789,17 +1924,55 @@ function pvList(){
     return pvMatch(it, q);
   });
 }
-function pvSetType(k){ pvType=k; pvPage=0; renderPv(pvMode); }
-function pvSetCh(c){ pvCh=c; pvPage=0; renderPv(pvMode); }
-function pvSetQ(v){ pvQ=v; pvPage=0; pvPaint(); }
-function pvPageGo(n){ pvPage=n; pvPaint();
-  const el=document.getElementById('pvCards'); if(el) el.scrollIntoView({block:'start',behavior:'smooth'}); }
+function pvSetType(k){ pvType=k; pvIdx=0; renderPv(pvMode); }
+function pvSetCh(c){ pvCh=c; pvIdx=0; renderPv(pvMode); }
+function pvSetQ(v){ pvQ=v; pvIdx=0; pvPaint(); }
+/* 左侧题号表：当前筛选结果的全集，按小节分组 */
+function pvMapHtml(list, cur){
+  const out=[]; let row=[], last=null;
+  const flush=()=>{ if(row.length){ out.push('<div class="ex-grid">'+row.join('')+'</div>'); row=[]; } };
+  list.forEach((it,k)=>{
+    const grp=it.s||'—';
+    if(grp!==last){
+      flush();
+      const sec=SECMAP[grp]||{};
+      out.push(`<div class="qn-grp"><b>${grp}</b><span>${sec.zh||sec.en||''}</span></div>`);
+      last=grp;
+    }
+    const r=store.h[it.id];
+    let cls=!r? 'new' : (r.ok? 'ok':'bad');
+    if(k===cur) cls+=' cur';
+    const tail= it.p? ('P'+it.p) : it.id;
+    row.push(`<button class="ex-cell ${cls}" onclick="pvJump(${k})" title="${it.lb} · ${grp} · ${r?(r.ok?'已做对':'做过错'):'未做'}">${tail}</button>`);
+  });
+  flush();
+  return out.join('');
+}
+function pvScroll(){
+  try{
+    const el=document.querySelector('.pv-main'); if(!el) return;
+    const r=el.getBoundingClientRect();
+    if(r.top<60 || r.top>window.innerHeight*0.5){
+      window.scrollTo(0, r.top + (window.pageYOffset||0) - 70);
+    }
+  }catch(e){}
+}
+function pvJump(k){
+  const list=pvList(); k=+k;
+  if(!(k>=0 && k<list.length)) return;
+  pvIdx=k; pvPaint(); pvScroll();
+}
+function pvStep(d){
+  const list=pvList(); if(!list.length) return;
+  let k=pvIdx+(+d||0);
+  k=Math.max(0, Math.min(list.length-1, k));
+  if(k===pvIdx) return;
+  pvIdx=k; pvPaint(); pvScroll();
+}
 function pvGo(id){
   const list=pvList(), idx=list.findIndex(x=>x.id===id);
   if(idx<0) return;
-  pvPage=Math.floor(idx/PV_PER); pvPaint();
-  const el=document.querySelector('.pv-card[data-id="'+id+'"]');
-  if(el){ el.classList.add('hl'); el.scrollIntoView({block:'center',behavior:'smooth'}); }
+  pvIdx=idx; pvPaint(); pvScroll();
 }
 
 function previewCard(id){
@@ -1856,20 +2029,15 @@ function previewCard(id){
 }
 
 function pvPaint(){
-  const g=document.getElementById('pvGrid'), c=document.getElementById('pvCards');
-  if(!g||!c) return;
+  const cards=document.getElementById('pvCards'); if(!cards) return;
   const list=pvList();
-  const pages=Math.max(1,Math.ceil(list.length/PV_PER));
-  if(pvPage>=pages) pvPage=pages-1;
-  if(pvPage<0) pvPage=0;
-  const page=list.slice(pvPage*PV_PER,(pvPage+1)*PV_PER);
-  g.innerHTML=list.map(it=>{
-    const r=store.h[it.id], st=r?(r.ok?'ok':'bad'):'new';
-    return `<button class="idx-b ${st}${it.p?' p':''}${isFav(it.id)?' fav':''}" onclick="pvGo(${it.id})"
-      title="${it.lb} · ${it.s}"><b>${it.lb}</b><i>${it.s}</i>${r?(r.ok?'<u>✓</u>':'<u>✕</u>'):''}</button>`;
-  }).join('') || '<p class="muted" style="grid-column:1/-1">No item in this slice.</p>';
-  c.innerHTML=list.length? page.map(it=>previewCard(it.id)).join('')
-    : `<div class="card pv-empty">
+  if(pvIdx>=list.length) pvIdx=Math.max(0, list.length-1);
+  if(pvIdx<0) pvIdx=0;
+  const cur=list[pvIdx];
+  const map=document.getElementById('pvMap');
+  if(map) map.innerHTML=list.length? pvMapHtml(list,pvIdx)
+    : '<p class="muted" style="font-size:11.5px;padding:4px 2px">No item ／ 没有题目</p>';
+  cards.innerHTML=cur? previewCard(cur.id) : `<div class="card pv-empty">
         <div style="font-size:30px">☆</div>
         <h3 style="margin:8px 0 4px">${pvScope==='fav'? 'No favourites yet' : 'Nothing matches'}</h3>
         <p class="muted">${pvScope==='fav'
@@ -1879,15 +2047,18 @@ function pvPaint(){
           ? '在任何题上点 ★ 即可加入收藏夹，这里会直接显示答案。' : '换个类型、章节或关键词试试。'}</span></p>
         <button class="btn ghost" style="margin-top:10px" onclick="route('browse')">Browse the bank <span class="zhx">去题库</span></button>
       </div>`;
+  const pos=document.getElementById('pvPos');
+  if(pos) pos.textContent=list.length? ((pvIdx+1)+' / '+list.length) : '0 / 0';
   const meta=document.getElementById('pvMeta');
   if(meta) meta.textContent=list.length
-    ? `${list.length} item${list.length===1?'':'s'} · page ${pvPage+1}/${pages} ／ 共 ${list.length} 题，第 ${pvPage+1}/${pages} 页`
+    ? `${list.length} item${list.length===1?'':'s'} ／ 共 ${list.length} 题`+(cur? ' · '+cur.lb : '')
     : '0 items ／ 共 0 题';
   const pager=document.getElementById('pvPager');
-  if(pager) pager.innerHTML=`
-    <button class="btn ghost" ${pvPage<=0?'disabled':''} onclick="pvPageGo(${pvPage-1})">&larr; Prev <span class="zhx">上一页</span></button>
-    <span class="muted">Page ${pvPage+1} / ${pages}</span>
-    <button class="btn ghost" ${pvPage>=pages-1?'disabled':''} onclick="pvPageGo(${pvPage+1})">Next <span class="zhx">下一页</span> &rarr;</button>`;
+  if(pager) pager.innerHTML=list.length
+    ? `<button class="btn ghost" ${pvIdx<=0?'disabled':''} onclick="pvStep(-1)">&larr; Prev <span class="zhx">上一题</span></button>
+       <span class="muted">${pvIdx+1} / ${list.length}</span>
+       <button class="btn ghost" ${pvIdx>=list.length-1?'disabled':''} onclick="pvStep(1)">Next <span class="zhx">下一题</span> &rarr;</button>`
+    : '';
   renderMath();
 }
 
@@ -1929,10 +2100,20 @@ function renderPv(mode){
         placeholder="Find 12 / Q12 / P7 / 2.5 / a topic name · 搜题号、考点或名称"
         oninput="pvSetQ(this.value)"></div>
       <div class="pv-count" id="pvMeta"></div>
-      <div class="idxgrid pv-grid" id="pvGrid"></div>
     </div>
-    <div class="pv-cards" id="pvCards"></div>
-    <div class="pv-pager" id="pvPager"></div>
+    <div class="pv-split">
+      <aside class="ex-side qn-side pv-side">
+        <div class="ex-side-hd"><span>Questions<span class="tz"> 题号</span></span><b id="pvPos">1 / 1</b></div>
+        <div class="qn-map" id="pvMap"></div>
+        <div class="ex-legend"><span><i class="sw"></i>未做</span><span><i class="sw ok"></i>做对</span>
+          <span><i class="sw bad"></i>做过错</span><span><i class="sw cur"></i>当前</span></div>
+        <p class="ex-note">点题号直接跳转 · click a number to jump</p>
+      </aside>
+      <div class="pv-main">
+        <div class="pv-cards" id="pvCards"></div>
+        <div class="pv-pager" id="pvPager"></div>
+      </div>
+    </div>
     <div style="margin:6px 0 40px"><button class="btn ghost" onclick="route('home')">Back <span class="zhx">返回</span></button></div>
   </div>`;
   pvPaint();
@@ -1961,6 +2142,9 @@ document.addEventListener('keydown',e=>{
     const id=currentFavId();
     if(id!=null){ e.preventDefault(); toggleFav(id); }
     return;
+  }
+  if((curView==='preview'||curView==='fav') && (e.key==='ArrowRight'||e.key==='ArrowLeft')){
+    e.preventDefault(); pvStep(e.key==='ArrowRight'? 1 : -1); return;
   }
   const solo = round.mode==='smart' && round.list.length===1;
   if(L.includes(k)){ const b=[...document.querySelectorAll('.opt')][L.indexOf(k)];
