@@ -180,7 +180,7 @@ tbody tr:hover{background:#fafcff}
   <div class="card">
     <div class="mark" style="width:38px;height:38px;font-size:15px">26</div>
     <h1>Admin console <span class="zh">后台管理</span></h1>
-    <p>MTH026 · 674 items · 54 topics — accounts, progress, suspensions.</p>
+    <p>MTH026 + MTH028 · 834 / 825 items — accounts, progress, question bank.</p>
     <div class="fld">
       <label for="pw">Admin password <span class="zh">管理员口令</span></label>
       <input id="pw" type="password" autocomplete="current-password" placeholder="admin password · 口令">
@@ -201,6 +201,7 @@ tbody tr:hover{background:#fafcff}
     <div class="tabs" id="tabs">
       <button class="tab active" data-tab="users">Users <span class="zh">用户</span></button>
       <button class="tab" data-tab="bank">Bank <span class="zh">题库</span></button>
+      <button class="tab" data-tab="ov">Overrides <span class="zh">覆盖</span></button>
     </div>
     <span class="pill" id="livePill">—</span>
     <button class="btn sm" id="refresh">Refresh <span class="zh">刷新</span></button>
@@ -219,6 +220,7 @@ tbody tr:hover{background:#fafcff}
       <div class="card">
         <h2>Activity <span class="zh">答题与规模</span></h2>
         <div id="loadBox"></div>
+        <div id="bankHealth" class="bh"></div>
       </div>
     </div>
 
@@ -254,6 +256,7 @@ tbody tr:hover{background:#fafcff}
 
     <div class="card">
       <h2>Audit trail <span class="zh">操作日志</span> <span class="pill" id="auditPill">—</span></h2>
+      <div class="tools"><input type="search" id="auditQ" placeholder="过滤动作 / 用户 / IP · filter"></div>
       <div class="log"><table><tbody id="audit"></tbody></table></div>
       <p class="zh" style="margin:10px 0 0">每次写入都会记一条，保留最近 2000 条。</p>
     </div>
@@ -280,6 +283,22 @@ tbody tr:hover{background:#fafcff}
           <option value="all">全部状态 · All</option>
           <option value="changed">只看已修改 · Changed</option>
           <option value="missing">缺答案 · Missing</option>
+          <option value="ai">AI 补答 · AI answer</option>
+          <option value="main">只看模板 · Templates</option>
+          <option value="variant">只看变体 · Variants</option>
+        </select>
+        <select id="bankCh">
+          <option value="all">全部章 · All chapters</option>
+          <option value="1">Ch 1 · 方程组</option>
+          <option value="2">Ch 2 · 矩阵代数</option>
+          <option value="3">Ch 3 · 行列式/特征值</option>
+        </select>
+        <select id="bankSub"><option value="all">全部二级考点 · All sub-topics</option></select>
+        <select id="bankSort">
+          <option value="label">按题号 · Label</option>
+          <option value="topic">按小节 · Section</option>
+          <option value="id">按 id</option>
+          <option value="changed">修改优先 · Changed first</option>
         </select>
         <select id="bankLimit">
           <option value="25">25 / page</option>
@@ -311,6 +330,29 @@ tbody tr:hover{background:#fafcff}
       </div>
     </div>
     <p class="zh" style="margin:0">改答案写入运行时覆盖表，前台下次启动拉取 <code>/api/overrides</code> 后立即生效；清除覆盖恢复构建期原始答案。纯备注不改变判分。</p>
+  </div>
+
+  <div class="wrap hide" id="viewOv">
+    <div class="card">
+      <h2>Answer overrides <span class="zh">答案覆盖</span>
+        <span class="pill" id="ovPill" style="margin-left:auto">—</span></h2>
+      <div class="tools">
+        <input type="search" id="ovQ" placeholder="搜索题号 / label · qid or label">
+        <button class="btn sm" id="ovExport">导出覆盖 CSV <span class="zh">export</span></button>
+      </div>
+      <div class="meta" id="ovMeta">—</div>
+      <div class="tblwrap">
+        <table>
+          <thead><tr>
+            <th>QID</th><th>Type</th><th>Sub</th><th>Base <span class="zh">原始</span></th>
+            <th>Current <span class="zh">覆盖后</span></th><th>Note</th><th>Updated</th>
+            <th style="text-align:right">Actions</th>
+          </tr></thead>
+          <tbody id="ovRows"></tbody>
+        </table>
+      </div>
+      <p class="zh" style="margin:10px 0 0">只列出被人工改过答案或加过备注的题；「恢复」会删除该题的覆盖，前台立即回到构建期答案。</p>
+    </div>
   </div>
 </div>
 
@@ -430,6 +472,20 @@ function paintStats(s) {
       '"></i></span><b>' + (acc === null ? '—' : acc + '%') + '</b></div></div>' +
     '<p class="zh" style="margin:14px 0 0">原题（id ≥ 1000）是自评，单独计数；正确率是否采用由前台决定。</p>' +
     '</div>';
+  const bh = $('#bankHealth');
+  if (bh && s.bank && s.bank.items) {
+    const b = s.bank;
+    bh.innerHTML =
+      '<div class="k" style="margin:16px 0 6px">Question bank <span class="zh">题库健康</span></div>' +
+      '<div style="display:flex;gap:18px;flex-wrap:wrap;font-size:13px">' +
+      '<span><b>' + b.items + '</b> 条</span>' +
+      '<span><b>' + b.main + '</b> 模板</span>' +
+      '<span><b>' + b.variants + '</b> 变体</span>' +
+      '<span style="color:' + (b.noans ? 'var(--red)' : 'var(--green)') + '"><b>' + b.noans + '</b> 缺答案</span>' +
+      '<span style="color:var(--gold)"><b>' + b.ai + '</b> AI 补答</span>' +
+      '<span style="color:var(--gold)"><b>' + b.overrides + '</b> 人工覆盖</span>' +
+      '</div>';
+  }
   $('#livePill').textContent = 'live · ' + new Date().toLocaleTimeString();
 }
 
@@ -488,8 +544,18 @@ async function loadUsers() {
 
 async function loadAudit() {
   const d = await api('/api/admin/audit');
-  $('#auditPill').textContent = d.rows.length + ' recent';
-  $('#audit').innerHTML = d.rows.length ? d.rows.map(r =>
+  S.auditRows = d.rows;
+  paintAudit();
+}
+function paintAudit() {
+  const q = (S.auditQ || '').toLowerCase();
+  const rows = (S.auditRows || []).filter(r => !q
+    || (r.a || '').toLowerCase().includes(q)
+    || (r.d || '').toLowerCase().includes(q)
+    || String(r.target || '').toLowerCase().includes(q)
+    || (r.ip || '').toLowerCase().includes(q));
+  $('#auditPill').textContent = rows.length + ' / ' + (S.auditRows || []).length;
+  $('#audit').innerHTML = rows.length ? rows.map(r =>
     '<tr><td class="num" style="width:120px" title="' + when(r.t) + '">' + ago(r.t) + '</td>' +
     '<td class="a" style="width:150px">' + esc(r.a) + '</td>' +
     '<td class="num" style="width:70px">' + esc(r.target || '—') + '</td>' +
@@ -501,6 +567,7 @@ async function loadAudit() {
 /* ---------------------------------------------------------------- bank */
 const B = S.bank;
 B.course = '28';   // default to MTH028
+Object.assign(B, { ch: 'all', sub: 'all', sort: 'label' });
 
 function bankLabel28(r) {
   return '<span class="lbq">' + esc(r.label || r.qid) + '</span>';
@@ -600,6 +667,7 @@ function paintBank() {
 async function loadBank() {
   if (B.course === '28') {
     const qs = '?q=' + encodeURIComponent(B.q) + '&type=' + B.k + '&filter=' + B.filter +
+               '&ch=' + B.ch + '&sub=' + encodeURIComponent(B.sub) + '&sort=' + B.sort +
                '&limit=' + B.limit + '&offset=' + B.offset;
     const d = await api('/api/admin/bank28' + qs);
     B.rows = d.rows; B.total = d.total;
@@ -647,8 +715,11 @@ function setTab(t) {
   S.tab = t;
   $('#viewUsers').classList.toggle('hide', t !== 'users');
   $('#viewBank').classList.toggle('hide', t !== 'bank');
+  $('#viewOv').classList.toggle('hide', t !== 'ov');
   document.querySelectorAll('#tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
-  if (t === 'bank') refreshBank(); else refresh();
+  if (t === 'bank') refreshBank();
+  else if (t === 'ov') loadOverrides();
+  else refresh();
 }
 
 async function refresh() {
@@ -910,6 +981,42 @@ $('#bankQ').addEventListener('input', e => {
 $('#bankK').addEventListener('change', e => { B.k = e.target.value; B.offset = 0; loadBank(); });
 $('#bankFilter').addEventListener('change', e => { B.filter = e.target.value; B.offset = 0; loadBank(); });
 $('#bankLimit').addEventListener('change', e => { B.limit = +e.target.value; B.offset = 0; loadBank(); });
+$('#bankCh').addEventListener('change', e => { B.ch = e.target.value; B.sub = 'all'; B.offset = 0; $('#bankSub').value = 'all'; loadBank(); });
+$('#bankSub').addEventListener('change', e => { B.sub = e.target.value; B.offset = 0; loadBank(); });
+$('#bankSort').addEventListener('change', e => { B.sort = e.target.value; B.offset = 0; loadBank(); });
+$('#ovExport').addEventListener('click', () => {
+  const rows = [['id', 'qid', 'label', 'sub', 'type', 'base', 'current', 'note', 'updated']]
+    .concat(OV.rows.map(r => [r.id, r.qid, r.label, r.sub, r.type, r.base, r.current,
+                              (r.note || '').replace(/\s+/g, ' '), new Date((r.updated || 0) * 1000).toISOString()]));
+  const csv = rows.map(r => r.map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'mth028-overrides.csv'; a.click();
+});
+let ovTmr = null;
+$('#ovQ').addEventListener('input', e => {
+  clearTimeout(ovTmr);
+  ovTmr = setTimeout(() => { OV.q = e.target.value.trim(); loadOverrides(); }, 220);
+});
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-act="ov-revert"]');
+  if (!b) return;
+  if (!confirm('恢复这道题的构建期答案？\nRevert this override?')) return;
+  b.disabled = true;
+  try {
+    await post('/api/admin/bank28/ans', { id: +b.dataset.id, a: null });
+    toast('Override cleared · 已恢复原始答案');
+    await loadOverrides();
+  } catch (err) {
+    if (err.message !== 'signed out') toast(err.message, true);
+    b.disabled = false;
+  }
+});
+let auditTmr = null;
+$('#auditQ').addEventListener('input', e => {
+  clearTimeout(auditTmr);
+  auditTmr = setTimeout(() => { S.auditQ = e.target.value.trim(); paintAudit(); }, 180);
+});
 $('#bankPrev').addEventListener('click', () => { B.offset = Math.max(0, B.offset - B.limit); loadBank(); });
 $('#bankNext').addEventListener('click', () => { B.offset += B.limit; loadBank(); });
 document.addEventListener('change', async e => {
@@ -942,6 +1049,56 @@ document.addEventListener('change', async e => {
   }
 });
 
+/* ---------------------------------------------------------------- overrides */
+const OV = { q: '', rows: [] };
+async function loadOverrides() {
+  try {
+    const d = await api('/api/admin/overrides28?q=' + encodeURIComponent(OV.q));
+    OV.rows = d.rows || [];
+    $('#ovPill').textContent = d.total + ' changed';
+    paintOverrides();
+  } catch (e) {
+    if (e.message !== 'signed out') toast(e.message, true);
+  }
+}
+function paintOverrides() {
+  $('#ovMeta').textContent = OV.rows.length + ' 条人工覆盖 · manual overrides';
+  $('#ovRows').innerHTML = OV.rows.length ? OV.rows.map(r =>
+    '<tr><td class="num">' + bankLabel28(r) + '</td>' +
+    '<td><span class="tag idle">' + typeLabel(r.type) + '</span></td>' +
+    '<td class="num">' + esc(r.sub || '—') + '</td>' +
+    '<td class="cellbase">' + (r.base ? esc(r.base) : '—') + '</td>' +
+    '<td class="cellnow">' + (r.current ? esc(r.current) : '—') + '</td>' +
+    '<td>' + (r.note ? '<span class="banknote" title="' + esc(r.note) + '">' + esc(r.note) + '</span>'
+                     : '<span class="zh" style="color:var(--ink4);margin:0">—</span>') + '</td>' +
+    '<td class="num">' + ago(r.updated) + '</td>' +
+    '<td><div class="bankacts">' +
+      '<button class="btn sm" data-act="ov-revert" data-id="' + r.id + '">恢复 <span class="zh">revert</span></button>' +
+      '<button class="btn sm" data-act="bank28-view" data-id="' + r.id + '" data-img="' + esc(r.img || '') +
+        '" data-aimg="' + esc(r.answerImg || '') + '" title="查看截图">图</button>' +
+    '</div></td></tr>').join('')
+    : '<tr><td colspan="8" class="empty">还没有人工修改 · no overrides yet</td></tr>';
+}
+
+/* chapters / sub-topics for the filters (MTH028 only) */
+async function loadTaxonomy() {
+  try {
+    const d = await api('/api/admin/taxonomy28');
+    const subs = d.subs || [];
+    const sel = $('#bankSub');
+    if (!sel) return;
+    sel.innerHTML = '<option value="all">全部二级考点 · All sub-topics</option>' +
+      subs.map(s => '<option value="' + esc(s.id) + '">' + esc(s.id) + ' ' +
+        esc(s.zh || s.en || '') + ' (' + s.count + ')</option>').join('');
+    const ch = $('#bankCh');
+    if (ch && (d.chapters || []).length >= 3) {
+      ch.innerHTML = '<option value="all">全部章 · All chapters</option>' +
+        d.chapters.map((c, i) => '<option value="' + (i + 1) + '">Ch ' + (i + 1) + ' · ' +
+          esc(c.zh || c.en || '') + '</option>').join('');
+    }
+  } catch (e) { /* filters stay on "all" */ }
+}
+
 async function boot() {
   try {
     const st = await api('/api/admin/state');
@@ -949,6 +1106,7 @@ async function boot() {
     if (!st.signed_in) return showGate();
     $('#gate').classList.add('hide');
     $('#app').classList.remove('hide');
+    await loadTaxonomy();
     refresh();
   } catch (e) { showGate(); }
 }

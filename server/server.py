@@ -898,6 +898,10 @@ class App(BaseHTTPRequestHandler):
             return self._admin_bank_note()
         if api == "bank28" and method == "GET":
             return self._admin_bank28()
+        if api == "overrides28" and method == "GET":
+            return self._admin_overrides28()
+        if api == "taxonomy28" and method == "GET":
+            return self._admin_taxonomy28()
         if api == "bank28/ans" and method == "POST":
             return self._admin_bank28_ans()
         if api == "bank28/note" and method == "POST":
@@ -999,7 +1003,28 @@ class App(BaseHTTPRequestHandler):
         except OSError:
             db_size = 0
 
+        try:
+            base = bank28_map()
+            con = connect()
+            try:
+                ovn = con.execute("SELECT count(*) FROM bank_overrides28").fetchone()[0]
+            finally:
+                con.close()
+            bank = {
+                "items": len(base),
+                "main": sum(1 for b in base.values() if not b.get("variantOf")),
+                "variants": sum(1 for b in base.values() if b.get("variantOf")),
+                "noans": sum(1 for b in base.values()
+                             if not (b.get("key") if b.get("type") == "choice"
+                                     else (b.get("answers") or []))),
+                "ai": sum(1 for b in base.values() if b.get("ai")),
+                "overrides": ovn,
+            }
+        except Exception:
+            bank = {}
+
         self._json(200, {
+            "bank": bank,
             "users": len(users),
             "new_today": sum(1 for u in users if u["created"] >= today),
             "new_7d": sum(1 for u in users if u["created"] >= now - 7 * day),
@@ -1361,6 +1386,9 @@ class App(BaseHTTPRequestHandler):
         needle = arg("q", "").strip().lower()
         ftype = arg("type", "all")
         filt = arg("filter", "all")
+        fch = arg("ch", "all")
+        fsub = arg("sub", "all")
+        sort = arg("sort", "label")
         try:
             limit = max(1, min(int(arg("limit", "50")), 200))
         except ValueError:
@@ -1414,21 +1442,118 @@ class App(BaseHTTPRequestHandler):
                 "img": b.get("img") if b else "",
                 "answerImg": b.get("answerImg") if b else "",
                 "blanks": b.get("blanks", 1) if b else 1,
+                "sub": (b.get("sub") if b else "") or ((b.get("label") or "").split("-")[0] if b else ""),
+                "ch": ((b.get("topic") or "").split(".")[0] if b else ""),
+                "ai": bool(b.get("ai")) if b else False,
+                "variantOf": b.get("variantOf") if b else None,
+                "src": b.get("src") if b else "",
             })
         if ftype in ("choice", "fill", "cloze"):
             rows = [r for r in rows if r["type"] == ftype]
+        if fch != "all":
+            rows = [r for r in rows if r["ch"] == fch]
+        if fsub != "all":
+            rows = [r for r in rows if r["sub"] == fsub]
         if filt == "changed":
             rows = [r for r in rows if r["changed"]]
         elif filt == "missing":
             rows = [r for r in rows if not r["current"]]
+        elif filt == "ai":
+            rows = [r for r in rows if r["ai"]]
+        elif filt == "variant":
+            rows = [r for r in rows if r["variantOf"]]
+        elif filt == "main":
+            rows = [r for r in rows if not r["variantOf"]]
         if needle:
-            rows = [r for r in rows if needle in r["qid"].lower()
-                    or needle in r["label"].lower()
+            rows = [r for r in rows if needle in (r["qid"] or "").lower()
+                    or needle in (r["label"] or "").lower()
+                    or needle in (r["src"] or "").lower()
                     or (r["topic"] and needle in r["topic"].lower())]
-        rows.sort(key=lambda r: r["id"])
+        keys = {
+            "label": lambda r: (r["sub"] or "9", r["label"] or "", r["id"]),
+            "id": lambda r: r["id"],
+            "topic": lambda r: (r["topic"] or "", r["label"] or ""),
+            "changed": lambda r: (not r["changed"], r["sub"] or "", r["label"] or ""),
+        }
+        rows.sort(key=keys.get(sort, keys["label"]))
         total = len(rows)
         page = rows[off:off + limit]
         return self._json(200, {"total": total, "rows": page})
+
+    def _admin_taxonomy28(self):
+        """Chapters / sections / sub-topics with item counts, for the filters."""
+        base = bank28_map()
+        subs = {}
+        for b in base.values():
+            sid = b.get("sub") or (b.get("label") or "").split("-")[0]
+            if not sid:
+                continue
+            s = subs.setdefault(sid, {"id": sid, "topic": b.get("topic") or "",
+                                      "count": 0})
+            s["count"] += 1
+        subs_meta, chapters = [], []
+        try:
+            with open(BANK28_INDEX_PATH, "r", encoding="utf-8") as fh:
+                doc = json.load(fh)
+            subs_meta = doc.get("subtopics") or []
+            chapters = doc.get("chapters") or []
+        except (OSError, ValueError):
+            pass
+        names = {}
+        for s in subs_meta:
+            names[s.get("id")] = s
+        for s in subs.values():
+            m = names.get(s["id"]) or {}
+            s["zh"] = m.get("zh") or ""
+            s["en"] = m.get("en") or ""
+        self._json(200, {"subs": sorted(subs.values(), key=lambda x: x["id"]),
+                         "chapters": chapters})
+
+    def _admin_overrides28(self):
+        """Only the rows whose answer/note was changed from the built bank."""
+        q = parse_qs(urlsplit(self.path).query)
+        arg = lambda k, d: (q.get(k) or [d])[0]
+        needle = arg("q", "").strip().lower()
+        try:
+            limit = max(1, min(int(arg("limit", "200")), 500))
+        except ValueError:
+            limit = 200
+        base = bank28_map()
+        con = connect()
+        try:
+            ov = list(con.execute(
+                "SELECT item_id, ans, note, updated FROM bank_overrides28 ORDER BY updated DESC"))
+        finally:
+            con.close()
+        rows = []
+        for o in ov:
+            b = base.get(o["item_id"]) or {}
+            base_ans = ""
+            if b:
+                if b.get("type") == "choice":
+                    base_ans = b.get("key") or ""
+                else:
+                    base_ans = ",".join(b.get("answers") or [])
+            cur = None
+            if o["ans"]:
+                try:
+                    d = json.loads(o["ans"])
+                    cur = d.get("key") if "key" in d else ",".join(d.get("answers") or [])
+                except (ValueError, TypeError):
+                    cur = None
+            rows.append({
+                "id": o["item_id"], "qid": b.get("qid", ""), "label": b.get("label", ""),
+                "type": b.get("type", "?"), "topic": b.get("topic", ""),
+                "sub": b.get("sub") or (b.get("label") or "").split("-")[0],
+                "base": base_ans, "current": cur if cur is not None else base_ans,
+                "note": o["note"], "updated": o["updated"],
+                "img": b.get("img", ""), "answerImg": b.get("answerImg", ""),
+                "blanks": b.get("blanks", 1),
+            })
+        if needle:
+            rows = [r for r in rows if needle in (r["qid"] or "").lower()
+                    or needle in (r["label"] or "").lower()]
+        self._json(200, {"total": len(rows), "rows": rows[:limit]})
 
     def _admin_bank28_ans(self):
         data = self._body()
