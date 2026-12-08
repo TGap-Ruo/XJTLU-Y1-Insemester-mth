@@ -1,7 +1,7 @@
 # XJTLU Year 1 question banks — MTH028 + MTH026
 
-Two courses share one site. MTH026 now holds **834 items (511 graded + 323 originals) in 67
-topics**, and MTH028 **825 items (355 templates + 470 variants) in 22
+Two courses share one site. MTH026 now holds **903 items (580 graded + 323 originals) in 67
+topics**, and MTH028 **840 items (355 templates + 485 variants) in 22
 sections and 3 chapters**, after the second batch of ten quizzes added optimization, the MVT and a full
 chapter on integration. The **default page is MTH028 (Linear Algebra I)**;
 the top bar of each course links to the other one, so you can switch at any
