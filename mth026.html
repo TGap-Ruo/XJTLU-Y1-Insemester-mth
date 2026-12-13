@@ -1913,9 +1913,14 @@ function pvMatch(it, q){
   if(sec && (sec.en.toLowerCase().indexOf(q)>=0 || sec.zh.indexOf(q)>=0)) return true;
   return it.lb.toLowerCase().indexOf(q)>=0;                // Q12 / P7 fallback
 }
+/* grouping order: syllabus order, Q before the originals of the same section.
+   The bank is not stored in syllabus order — batch 2 (ids 352-511) and batch 3
+   (ids 512-580) both carry 9.6-10.10 items, so listing by id printed the same
+   小节 header several times and split 10.1 into separate blocks. */
+const SECORD=(()=>{const m={};SECS.forEach((s,i)=>m[s.id]=i);return m;})();
 function pvList(){
   const q=(pvQ||'').trim().toLowerCase();
-  return UNI.filter(it=>{
+  const list=UNI.filter(it=>{
     if(pvCh!=='all' && it.c!==pvCh) return false;
     if(pvScope==='fav' && !isFav(it.id)) return false;
     if(pvType==='q' && it.p) return false;
@@ -1923,6 +1928,14 @@ function pvList(){
     if(pvScope==='all' && pvType==='fav' && !isFav(it.id)) return false;
     return pvMatch(it, q);
   });
+  list.sort((a,b)=>{
+    const oa=(a.s in SECORD)? SECORD[a.s] : 999;
+    const ob=(b.s in SECORD)? SECORD[b.s] : 999;
+    if(oa!==ob) return oa-ob;
+    if(a.p!==b.p) return a.p-b.p;
+    return a.id-b.id;
+  });
+  return list;
 }
 function pvSetType(k){ pvType=k; pvIdx=0; renderPv(pvMode); }
 function pvSetCh(c){ pvCh=c; pvIdx=0; renderPv(pvMode); }
@@ -1942,7 +1955,8 @@ function pvMapHtml(list, cur){
     const r=store.h[it.id];
     let cls=!r? 'new' : (r.ok? 'ok':'bad');
     if(k===cur) cls+=' cur';
-    const tail= it.p? ('P'+it.p) : it.id;
+    // it.p is just the Q/P flag; the printed original number lives in lb ("P12")
+    const tail= it.p? it.lb : it.id;
     row.push(`<button class="ex-cell ${cls}" onclick="pvJump(${k})" title="${it.lb} · ${grp} · ${r?(r.ok?'已做对':'做过错'):'未做'}">${tail}</button>`);
   });
   flush();

@@ -6,6 +6,41 @@
 <title>MTH028 · Linear Algebra I · Question Bank</title>
 <link rel="stylesheet" href="katex/katex.min.css">
 <link rel="stylesheet" href="app.css">
+<style>
+/* ---------- word book / flashcards / term quiz ---------- */
+.wb-top{display:flex;align-items:center;gap:12px;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap}
+.wb-prog{height:6px;border-radius:99px;background:var(--line2);overflow:hidden;margin-bottom:18px}
+.wb-prog i{display:block;height:100%;background:var(--pri2);border-radius:99px;transition:width .25s}
+.flash{max-width:660px;margin:0 auto}
+.flash-card{background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh);padding:38px 28px;min-height:250px;display:flex;flex-direction:column;justify-content:center;cursor:pointer;transition:transform .12s}
+.flash-card:active{transform:scale(.995)}
+.flash-en{font-size:27px;font-weight:700;color:var(--pri);text-align:center;line-height:1.35}
+.flash-zh{font-size:21px;text-align:center;margin-top:16px;color:var(--ink);font-weight:600}
+.flash-def{font-size:14px;color:var(--ink2);text-align:center;margin-top:10px;line-height:1.75}
+.flash-hint{text-align:center;color:var(--ink4);font-size:12.5px;margin-top:16px}
+.flash-actions{display:flex;gap:12px;justify-content:center;margin-top:20px;flex-wrap:wrap}
+.flash-actions .btn{min-width:170px}
+.quiz-opts{display:grid;gap:10px;margin-top:18px}
+.quiz-opt{text-align:left;padding:13px 16px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:15px;display:flex;gap:11px;align-items:center;color:var(--ink)}
+.quiz-opt:hover:not([disabled]){border-color:var(--pri2);background:var(--pri3)}
+.quiz-opt .k{width:26px;height:26px;border-radius:50%;background:var(--pri3);color:var(--pri);display:inline-flex;align-items:center;justify-content:center;font-weight:700;flex:none;font-size:13px}
+.quiz-opt.correct{border-color:var(--green-line);background:var(--green-bg)}
+.quiz-opt.correct .k{background:var(--green);color:#fff}
+.quiz-opt.wrong{border-color:var(--red-line);background:var(--red-bg)}
+.quiz-opt.wrong .k{background:var(--red);color:#fff}
+.quiz-opt[disabled]{cursor:default}
+.quiz-fb{margin-top:14px;padding:11px 15px;border-radius:10px;font-size:14px;line-height:1.6}
+.quiz-fb.ok{background:var(--green-bg);color:var(--green);border:1px solid var(--green-line)}
+.quiz-fb.no{background:var(--red-bg);color:var(--red);border:1px solid var(--red-line)}
+.btn.sm{padding:5px 11px;font-size:12.5px;border-radius:8px}
+.wb-flag{width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:15px;line-height:1;color:var(--ink4)}
+.wb-flag.on{background:var(--red-bg);border-color:var(--red-line);color:var(--red)}
+.wb-flag.mas{background:var(--green-bg);border-color:var(--green-line);color:var(--green)}
+.book-item .wb-actions{display:flex;gap:8px;flex:none;align-items:center}
+.wb-badge{display:inline-block;font-size:11px;padding:1px 8px;border-radius:99px;margin-left:6px;vertical-align:middle}
+.wb-badge.open{background:var(--red-bg);color:var(--red)}
+.wb-badge.mas{background:var(--green-bg);color:var(--green)}
+</style>
 </head>
 <body>
 <div class="top"><div class="wrap">
@@ -20,6 +55,7 @@
   <button class="nav-b nav-star" data-view="fav" onclick="route('fav')" title="Favourites 收藏"><span class="ic">&#9733;</span><span class="tx">&#9733; Favourites<span class="tz">收藏</span></span></button>
   <button class="nav-b" data-view="mistakes" onclick="route('mistakes')" title="Mistake book 错题本"><span class="ic">&#9873;</span><span class="tx">Mistakes<span class="tz">错题本</span></span></button>
   <button class="nav-b" data-view="glossary" onclick="route('glossary')" title="Glossary 术语表"><span class="ic">A</span><span class="tx">Glossary<span class="tz">术语表</span></span></button>
+  <button class="nav-b" data-view="words" onclick="route('words')" title="Word book 错词本"><span class="ic">&#9998;</span><span class="tx">Words<span class="tz">错词本</span></span></button>
   <a class="nav-b switch" href="mth026.html" title="Switch to MTH026 · 切换到 MTH026">MTH026 &rarr;</a>
   <button class="nav-b acct" id="btnAcct" onclick="openAcct()" title="Account 账号"><span class="dot" id="acctDot"></span><span class="tx"><span id="acctName">Sign in</span></span></button>
   <button class="nav-b" id="btnReset" onclick="resetAll()" title="Reset 重置"><span class="ic">&#8635;</span><span class="tx">Reset<span class="tz">重置</span></span></button>
@@ -145,6 +181,24 @@ var ITEMS  = BANK.items, GLOSS = BANK.glossary.groups;
 var BYID={}, TOPICMAP={};
 ITEMS.forEach(function(it){ BYID[it.id]=it; });
 TOPICS.forEach(function(t){ TOPICMAP[t.id]=t; });
+/* Glossary flattened into WORDS with a content-stable id (survives reordering
+   of bank.js groups).  store.words archives every term the user missed or
+   self-marked unknown; mastery never deletes a row, only manual delete does. */
+function wordId(en,zh){
+  var s=String(en||'')+'|'+String(zh||'');
+  var h=2166136261;
+  for(var i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); }
+  return 'w'+(h>>>0).toString(36);
+}
+var WORDS=[];
+GLOSS.forEach(function(g){
+  (g.items||[]).forEach(function(row){
+    WORDS.push({id:wordId(row[0],row[1]), en:row[0], zh:row[1], def:row[2]||'',
+                gid:g.id, gzh:g.zh||''});
+  });
+});
+var WORD_BY_ID={};
+WORDS.forEach(function(w){ WORD_BY_ID[w.id]=w; });
 /* MAIN = one record per question template.  Moodle re-draws the numbers for
    every attempt, so the same question arrives many times with different
    values; those copies ship with `variantOf` pointing at the template's
@@ -296,7 +350,7 @@ var LS_DRIVER=(typeof localStorage!=='undefined')? localStorage : {
   setItem:function(k,v){ _memLS[k]=String(v); },
   removeItem:function(k){ delete _memLS[k]; }
 };
-function emptyStore(){ return {h:{}, fav:{}, miss:{}, streak:0, best:0}; }
+function emptyStore(){ return {h:{}, fav:{}, miss:{}, words:{}, streak:0, best:0}; }
 function normFav(f){
   var out={};
   Object.keys(f||{}).forEach(function(k){
@@ -330,10 +384,25 @@ function backfillMiss(s){
     if(!r.ok && !r.self && !s.miss[k]) s.miss[k]={n:1,first:r.t||0,last:r.t||0,rep:false,repAt:0};
   });
 }
+/* word archive mirrors miss: keyed by content-stable word id, append-only.
+   rep=true means "self-marked remembered / answered correctly" but the row
+   stays forever; only deleteWord() (manual) removes it. */
+function normWords(w){
+  var out={};
+  if(w && typeof w==='object'){
+    Object.keys(w).forEach(function(k){
+      if(!/^w[a-z0-9]{4,}$/.test(k)) return;
+      var v=w[k]||{};
+      out[k]={n:Math.max(0,Math.min(999,parseInt(v.n,10)||0)),
+        first:+v.first||0, last:+v.last||0, rep:!!v.rep, repAt:+v.repAt||0};
+    });
+  }
+  return out;
+}
 function loadBucket(key){
   var s=emptyStore();
   try{ var raw=LS_DRIVER.getItem(key); if(raw) s=Object.assign(s,JSON.parse(raw)); }catch(e){}
-  s.fav=normFav(s.fav); s.miss=normMiss(s.miss); backfillMiss(s);
+  s.fav=normFav(s.fav); s.miss=normMiss(s.miss); s.words=normWords(s.words); backfillMiss(s);
   return s;
 }
 function logMiss(id,ok){
@@ -347,9 +416,66 @@ function logMiss(id,ok){
     store.miss[id].rep=true; store.miss[id].repAt=now;
   }
 }
+/* ---------- word archive (错词本): permanent, manual delete only ---------- */
+function logWord(id,ok){
+  if(!store.words) store.words={};
+  var now=Date.now();
+  if(!ok){
+    var w=store.words[id]||{n:0,first:now,last:now,rep:false,repAt:0};
+    w.n=(w.n||0)+1; w.last=now; w.rep=false;
+    store.words[id]=w;
+  } else if(store.words[id]){
+    /* remembered / answered correctly: flip status, NEVER delete the row */
+    store.words[id].rep=true; store.words[id].repAt=now;
+  }
+}
+function wordMastered(id){ var w=(store.words||{})[id]; return !!(w&&w.rep); }
+function wordBook(){
+  var W=store.words||{};
+  return Object.keys(W).filter(function(id){ return !!WORD_BY_ID[id]; }).sort(function(a,b){
+    var oa=!wordMastered(a), ob=!wordMastered(b);
+    if(oa!==ob) return oa?-1:1;                 /* open first, mastered archive after */
+    return (W[a].last||0)-(W[b].last||0);
+  });
+}
+function openWords(){ return wordBook().filter(function(id){ return !wordMastered(id); }); }
+/* Drill queue: open (待巩固) first, then mastered archive for recall, then
+   unseen terms.  The archive always biases review even after mastery. */
+function wordQueue(scope){
+  var open=openWords();
+  if(scope==='open') return open.slice();
+  var seen={}; open.forEach(function(id){ seen[id]=1; });
+  var rest=WORDS.map(function(w){ return w.id; }).filter(function(id){ return !seen[id]; });
+  var mas=rest.filter(wordMastered);
+  var unseen=rest.filter(function(id){ return !wordMastered(id); });
+  return open.concat(mas).concat(unseen);
+}
+function refreshWordView(){ if(typeof curView!=='undefined' && curView==='words') viewWordBook(); }
+function masterWord(id){
+  if(!store.words) store.words={};
+  var now=Date.now();
+  var w=store.words[id]||{n:0,first:now,last:now,rep:false,repAt:0};
+  w.rep=true; w.repAt=now; store.words[id]=w; save(); refreshWordView();
+}
+function reopenWord(id){
+  var w=(store.words||{})[id];
+  if(w){ w.rep=false; w.last=Date.now(); save(); refreshWordView(); }
+}
+function deleteWord(id){
+  if(store.words && store.words[id]){ delete store.words[id]; save(); refreshWordView(); }
+}
+function toggleWordFlag(id){
+  if(!store.words) store.words={};
+  var now=Date.now(), w=store.words[id];
+  if(!w){ store.words[id]={n:1,first:now,last:now,rep:false,repAt:0}; }
+  else if(!w.rep){ w.rep=true; w.repAt=now; }
+  else { w.rep=false; w.last=now; }
+  save(); paintGloss();
+}
 var curOwner=null, curView='home';
 function lsKey(){ return curOwner===null? LS : LS+'@'+curOwner; }
-function hasRecords(s){ return Object.keys((s&&s.h)||{}).length>0 || Object.keys((s&&s.fav)||{}).length>0; }
+function hasRecords(s){ return Object.keys((s&&s.h)||{}).length>0 || Object.keys((s&&s.fav)||{}).length>0
+  || Object.keys((s&&s.miss)||{}).length>0 || Object.keys((s&&s.words)||{}).length>0; }
 var store=loadBucket(LS);
 function save(quiet){
   try{ LS_DRIVER.setItem(lsKey(),JSON.stringify(store)); }catch(e){}
@@ -421,6 +547,15 @@ function mergeInto(dst,src){
       last:Math.max(a.last||0,b.last||0),
       rep:!!(a.rep||b.rep), repAt:Math.max(a.repAt||0,b.repAt||0)};
   });
+  dst.words=dst.words||{};
+  var sw=normWords((src||{}).words);
+  Object.keys(sw).forEach(function(k){
+    var a=dst.words[k]||{}, b=sw[k];
+    dst.words[k]={n:Math.max(a.n||0,b.n||0),
+      first:Math.min(a.first||b.first||0,b.first||0),
+      last:Math.max(a.last||0,b.last||0),
+      rep:!!(a.rep||b.rep), repAt:Math.max(a.repAt||0,b.repAt||0)};
+  });
 }
 function switchOwner(name){
   if(pushTimer){ clearTimeout(pushTimer); pushTimer=null; }
@@ -442,6 +577,8 @@ function redrawAfterSwitch(){
   else if(curView==='res') viewRes(); else if(curView==='preview'||curView==='fav') renderPv(curView==='fav'?'fav':'preview');
   else if(curView==='mistakes') viewMistakes(); else if(curView==='ref') viewRef();
   else if(curView==='bank') viewBank(); else if(curView==='glossary') viewGlossary();
+  else if(curView==='words') viewWordBook();
+  else if(curView==='wcards') viewWordCards(); else if(curView==='wquiz') viewWordQuiz();
   paintTop();
 }
 function setSync(s){ SYNC=s; paintAcct(); }
@@ -453,7 +590,7 @@ function syncNow(){
   if(!ACCT||!CAN_API) return Promise.resolve();
   setSync('busy');
   return api(PROGRESS_API,{method:'PUT',body:JSON.stringify(
-      {h:store.h,fav:store.fav,miss:store.miss,streak:store.streak,best:store.best})})
+      {h:store.h,fav:store.fav,miss:store.miss,words:store.words,streak:store.streak,best:store.best})})
     .then(function(r){
       if(!r){ setSync('err'); return; }
       if(r.status===401){
@@ -1649,6 +1786,7 @@ function viewHome(){
    +'<button class="btn light" onclick="route(\'preview\')">Preview <span class="zhx">题库速览</span></button>'
    +'<button class="btn light" onclick="route(\'bank\')">Browse all '+MAIN.length+' <span class="zhx">全部题目</span></button>'
    +'<button class="btn light" onclick="route(\'mistakes\')">Mistake book <span class="zhx">错题本</span></button>'
+   +'<button class="btn light" onclick="route(\'words\')">Word book <span class="zhx">错词本</span></button>'
    +'</div></div>'
    +'<div class="eng"><span>Round <b>'+cy.n+'</b> <span class="zhx">第 '+cy.n+' 轮</span></span><span class="sep">|</span>'
    +'<span><b>'+cy.seen+'/'+cy.all+'</b> 考点 this round <span class="zhx">本轮已过二级考点</span></span><span class="sep">|</span>'
@@ -1659,6 +1797,7 @@ function viewHome(){
    +'<div class="card"><div class="k">Accuracy <span class="zhx">正确率</span></div><div class="stat">'+(o.done? Math.round(o.acc*100)+'%':'—')+'</div><p>'+o.ok+' correct of '+o.done+' auto-graded answers.</p></div>'
    +'<div class="card click" onclick="route(\'fav\')"><div class="k">Favourites <span class="zhx">收藏数</span></div><div class="stat">'+favCount()+'</div><p>Starred items, answers shown instantly.</p></div>'
    +'<div class="card click" onclick="route(\'mistakes\')"><div class="k">Mistake book <span class="zhx">错题数</span></div><div class="stat">'+mistakeBook().length+'</div><p>Every question ever missed, kept after repair.</p></div>'
+   +'<div class="card click" onclick="route(\'words\')"><div class="k">Word book <span class="zhx">错词数</span></div><div class="stat">'+wordBook().length+'</div><p>Terms missed or marked unknown; kept until manually deleted.</p></div>'
    +'</div>'
    +'<div class="card" style="padding:16px 20px 6px">'
    +'<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:2px;flex-wrap:wrap">'
@@ -2062,6 +2201,12 @@ function viewGlossary(){
    '<div class="wrap"><div style="display:flex;align-items:baseline;gap:12px;margin:26px 0 14px;flex-wrap:wrap">'
    +'<h2 style="margin:0;font-size:22px">Glossary <span class="tz" style="font-size:14px">术语表</span></h2>'
    +'<span class="muted">English · 中文 · 释义, grouped by topic <span class="zhx">按考点分组，支持搜索</span></span></div>'
+   +'<div class="wb-tabs">'
+   +'<button class="wb-tab on" onclick="route(\'glossary\')">浏览 Browse</button>'
+   +'<button class="wb-tab" onclick="startWordCards(\'all\')">翻卡背诵 Cards</button>'
+   +'<button class="wb-tab" onclick="startWordQuiz(\'all\')">选择测验 Quiz</button>'
+   +'<button class="wb-tab" onclick="route(\'words\')">错词本 Word book <span id="glossWbCount"></span></button>'
+   +'</div>'
    +'<div class="card" style="padding:14px 16px">'
    +'<div class="idxsearch"><input id="glossQ" value="'+escAttr(glossQ)+'" placeholder="Search a term / 中文 / 释义 · 搜英文、中文或释义" oninput="setGlossQ(this.value)"></div>'
    +'<div class="idxmeta" id="glossMeta"></div></div>'
@@ -2073,17 +2218,28 @@ function setGlossQ(v){ glossQ=v; paintGloss(); }
 function paintGloss(){
   var body=document.getElementById('glossBody'); if(!body) return;
   var groups=glossMatch(glossQ), q=glossQ.trim(), count=0;
+  var W=store.words||{};
   var html=groups.map(function(g){
     count+=g.items.length;
     return '<div class="sec-hd"><span class="n">'+escHtml(g.id)+'</span><span class="t">'+escHtml(g.en)+'</span>'
       +'<span class="s">'+escHtml(g.zh)+'</span></div>'
       +'<div class="card" style="padding:4px 16px"><table class="gl">'
-      +g.items.map(function(row){ return '<tr><td>'+hl(row[0],q)+'</td><td>'+hl(row[1],q)+'</td><td>'+hl(row[2],q)+'</td></tr>'; }).join('')
+      +'<thead><tr><th style="text-align:left">Term 术语</th><th style="text-align:left">中文</th><th style="text-align:left">释义</th><th style="width:52px"></th></tr></thead>'
+      +g.items.map(function(row){
+        var wid=wordId(row[0],row[1]), rec=W[wid];
+        var cls=rec? (rec.rep?'mas':'on') : '';
+        var title=rec? (rec.rep?'已记住（点击重新标为未掌握）':'错词本中 · 点击标记已记住') : '加入错词本 / Mark as unknown';
+        var icon=rec? (rec.rep?'&#10003;':'&#9873;') : '&#9734;';
+        return '<tr><td>'+hl(row[0],q)+'</td><td>'+hl(row[1],q)+'</td><td>'+hl(row[2],q)+'</td>'
+          +'<td style="text-align:center"><button class="wb-flag '+cls+'" title="'+title+'" onclick="toggleWordFlag(\''+wid+'\')">'+icon+'</button></td></tr>';
+      }).join('')
       +'</table></div>';
   }).join('');
   body.innerHTML=html || '<div class="gloss-empty">No terms match · 没有匹配的术语</div>';
   var meta=document.getElementById('glossMeta');
   if(meta) meta.textContent=count+' term'+(count===1?'':'s')+' in '+groups.length+' group'+(groups.length===1?'':'s')+' · 共 '+count+' 条';
+  var wb=document.getElementById('glossWbCount');
+  if(wb){ var n=wordBook().length; wb.textContent=n? '('+n+')':''; }
 }
 
 /* ---------- Mistake book: two-layer, open / repaired ---------- */
@@ -2119,6 +2275,193 @@ function viewMistakes(){
   paintTop();
 }
 
+/* ---------- Word book (错词本): permanent archive, manual delete only ---------- */
+function viewWordBook(){
+  var W=store.words||{}, all=wordBook();
+  var open=all.filter(function(id){ return !wordMastered(id); });
+  var mas=all.filter(wordMastered);
+  var col=function(ids,cls,title,empty){
+    var items=ids.map(function(id){
+      var w=WORD_BY_ID[id]; if(!w) return '';
+      var m=W[id]||{};
+      return '<div class="book-item"><div class="info"><b>'+escHtml(w.en)+'</b>'
+        +(wordMastered(id)?'<span class="wb-badge mas">已记住</span>':'<span class="wb-badge open">待巩固</span>')
+        +' · '+escHtml(w.zh)
+        +'<div class="ln">'+escHtml(w.def||'')+'</div>'
+        +'<div class="ln">missed '+(m.n||1)+'× · '+(m.last?new Date(m.last).toLocaleDateString():'—')+' · '+escHtml(w.gid||'')+'</div></div>'
+        +'<div class="wb-actions">'
+        +(wordMastered(id)
+           ? '<button class="btn sm ghost" onclick="reopenWord(\''+id+'\')">重标未掌握</button>'
+           : '<button class="btn sm pri" onclick="masterWord(\''+id+'\')">标记记住</button>')
+        +'<button class="btn sm" style="color:var(--red);border:1px solid var(--red-line);background:#fff" onclick="deleteWordAsk(\''+id+'\')">删除</button>'
+        +'</div></div>';
+    }).join('');
+    return '<div class="book-col"><div class="hd '+cls+'">'+title+' <span class="n">'+ids.length+'</span></div>'
+      +'<div class="book-list">'+(ids.length? items : '<div class="book-empty">'+empty+'</div>')+'</div></div>';
+  };
+  document.getElementById('view').innerHTML=
+   '<div class="wrap"><div class="res"><div class="card">'
+   +'<h3 style="margin-bottom:2px">Word book <span class="tz" style="font-size:12.5px">错词本</span></h3>'
+   +'<p class="muted">Two layers, permanent archive: <span style="color:var(--red)">待巩固 open</span> = 没记住/答错；'
+   +'<span style="color:var(--green)">已记住 mastered</span> = 自检时点过「记住了/答对」。'
+   +'<span class="zhx">点「记住了」只会把词移到已记住层，<b>不会自动消失</b>；只有手动点「删除」才会从错词本移除。已记住的词仍会进入复习队列。</span></p>'
+   +'<div class="wb-tabs">'
+   +'<button class="wb-tab on" onclick="route(\'words\')">全部 '+all.length+'</button>'
+   +'<button class="wb-tab" onclick="startWordCards(\'open\')">翻卡背待巩固 '+open.length+'</button>'
+   +'<button class="wb-tab" onclick="startWordQuiz(\'open\')">测验待巩固 '+open.length+'</button>'
+   +'<button class="wb-tab" onclick="startWordCards(\'all\')">全部翻卡</button>'
+   +'<button class="wb-tab" onclick="startWordQuiz(\'all\')">全部测验</button>'
+   +'</div>'
+   +'</div><div class="book-cols">'+col(open,'open','待巩固 · Open','None · 暂无待巩固词')
+   +col(mas,'rep','已记住 · Mastered（永久留档）','None · 暂无已记住词')+'</div>'
+   +'<div style="margin-top:14px"><button class="btn ghost" onclick="route(\'glossary\')">Back to Glossary <span class="zhx">返回术语表</span></button></div>'
+   +'</div></div>';
+  paintTop();
+}
+function deleteWordAsk(id){
+  var w=WORD_BY_ID[id];
+  if(confirm('从错词本删除「'+(w?w.en:id)+'」？\n仅删除错词本留档，不影响术语表。')) deleteWord(id);
+}
+
+/* ---------- word sessions: flashcards + choice quiz ---------- */
+var WSESS=null;
+function shuffleArr(a){
+  a=a.slice();
+  for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i]; a[i]=a[j]; a[j]=t; }
+  return a;
+}
+/* Tiered queue: open archive first, mastered archive for recall, then unseen.
+   Each tier is shuffled internally but tier priority is preserved. */
+function buildWordList(scope){
+  var openIds=openWords();
+  if(scope==='open') return shuffleArr(openIds);
+  var masIds=wordBook().filter(wordMastered);
+  var seen={};
+  openIds.forEach(function(id){ seen[id]=1; });
+  masIds.forEach(function(id){ seen[id]=1; });
+  var unseen=WORDS.map(function(w){ return w.id; }).filter(function(id){ return !seen[id]; });
+  return shuffleArr(openIds).concat(shuffleArr(masIds)).concat(shuffleArr(unseen));
+}
+function startWordCards(scope){
+  var list=buildWordList(scope||'all');
+  if(!list.length){ toast('没有可背的术语'); return; }
+  WSESS={mode:'cards',scope:scope||'all',list:list,
+         i:0,flipped:false,ok:0,bad:0};
+  route('wcards');
+}
+function startWordQuiz(scope){
+  var list=buildWordList(scope||'all');
+  if(!list.length){ toast('没有可测的术语'); return; }
+  WSESS={mode:'quiz',scope:scope||'all',list:list,
+         i:0,answered:false,picked:null,opts:null,optsFor:null,ok:0,bad:0};
+  route('wquiz');
+}
+function viewWordCards(){
+  if(!WSESS||WSESS.mode!=='cards'){ route('words'); return; }
+  var s=WSESS, w=WORD_BY_ID[s.list[s.i]];
+  if(!w){ renderWordDone(); return; }
+  var pct=Math.round(s.i/s.list.length*100);
+  document.getElementById('view').innerHTML=
+   '<div class="wrap"><div class="res"><div class="card">'
+   +'<div class="wb-top"><button class="btn ghost sm" onclick="route(\'words\')">&larr; 错词本</button>'
+   +'<span class="muted">Cards · 翻卡背诵 '+(s.i+1)+'/'+s.list.length+'</span>'
+   +'<span class="muted">记住 '+s.ok+' · 没记住 '+s.bad+'</span></div>'
+   +'<div class="wb-prog"><i style="width:'+pct+'%"></i></div>'
+   +'<div class="flash" onclick="flipCard()">'
+   +'<div class="flash-card">'
+   +'<div class="flash-en">'+escHtml(w.en)+'</div>'
+   +(s.flipped
+      ? '<div class="flash-zh">'+escHtml(w.zh)+'</div><div class="flash-def">'+escHtml(w.def||'')+'</div>'
+      : '<div class="flash-hint">点击卡片翻转看中文 / 释义 · tap to reveal</div>')
+   +'</div></div>'
+   +(s.flipped
+      ? '<div class="flash-actions">'
+        +'<button class="btn" style="background:var(--red-bg);color:var(--red);border:1px solid var(--red-line)" onclick="gradeCard(false)">没记住 · 加入错词本</button>'
+        +'<button class="btn pri" onclick="gradeCard(true)">记住了 · 标记已记住</button></div>'
+      : '<div class="flash-actions"><button class="btn light" onclick="flipCard()">翻转 Reveal</button></div>')
+   +'</div></div></div>';
+  paintTop();
+}
+function flipCard(){ if(WSESS){ WSESS.flipped=true; viewWordCards(); } }
+function gradeCard(ok){
+  var s=WSESS, id=s.list[s.i];
+  logWord(id,ok); save();
+  if(ok) s.ok++; else s.bad++;
+  s.i++; s.flipped=false;
+  if(s.i>=s.list.length) renderWordDone(); else viewWordCards();
+}
+function quizOptions(w){
+  var opts=[w];
+  var pool=shuffleArr(WORDS.filter(function(x){ return x.id!==w.id && x.zh && x.zh!==w.zh; }));
+  for(var i=0;i<pool.length && opts.length<4;i++){
+    if(!opts.some(function(o){ return o.zh===pool[i].zh; })) opts.push(pool[i]);
+  }
+  return shuffleArr(opts);
+}
+function viewWordQuiz(){
+  if(!WSESS||WSESS.mode!=='quiz'){ route('words'); return; }
+  var s=WSESS, w=WORD_BY_ID[s.list[s.i]];
+  if(!w){ renderWordDone(); return; }
+  if(s.optsFor!==w.id){ s.opts=quizOptions(w); s.optsFor=w.id; s.answered=false; s.picked=null; }
+  var optHtml=s.opts.map(function(o,idx){
+    var cls='';
+    if(s.answered){
+      if(o.id===w.id) cls='correct';
+      else if(idx===s.picked) cls='wrong';
+    }
+    return '<button class="quiz-opt '+cls+'" '+(s.answered?'disabled':'')+' onclick="answerQuiz('+idx+')">'
+      +'<span class="k">'+String.fromCharCode(65+idx)+'</span><span>'+escHtml(o.zh||o.def||o.en)+'</span></button>';
+  }).join('');
+  var fb='';
+  if(s.answered){
+    var good=s.picked!=null && s.opts[s.picked].id===w.id;
+    fb='<div class="quiz-fb '+(good?'ok':'no')+'">'
+      +(good?'✓ 回答正确，已标记「已记住」（仍保留在错词本）。'
+            :'✗ 答错，已写入错词本（待巩固）。正确释义：<b>'+escHtml(w.zh)+'</b> — '+escHtml(w.def||''))
+      +'</div>';
+  }
+  document.getElementById('view').innerHTML=
+   '<div class="wrap"><div class="res"><div class="card" style="max-width:680px;margin:0 auto">'
+   +'<div class="wb-top"><button class="btn ghost sm" onclick="route(\'words\')">&larr; 错词本</button>'
+   +'<span class="muted">Quiz · 术语测验 '+(s.i+1)+'/'+s.list.length+'</span>'
+   +'<span class="muted">对 '+s.ok+' · 错 '+s.bad+'</span></div>'
+   +'<div class="wb-prog"><i style="width:'+Math.round(s.i/s.list.length*100)+'%"></i></div>'
+   +'<div style="text-align:center;margin:14px 0 4px"><div class="muted" style="font-size:12.5px">Which term means the following? 选出对应的中文释义</div>'
+   +'<div class="flash-en" style="margin-top:8px">'+escHtml(w.en)+'</div></div>'
+   +'<div class="quiz-opts">'+optHtml+'</div>'+fb
+   +(s.answered?'<div class="flash-actions"><button class="btn pri" onclick="nextQuiz()">下一题 Next &rarr;</button></div>':'')
+   +'</div></div></div>';
+  paintTop();
+}
+function answerQuiz(idx){
+  var s=WSESS; if(!s||s.answered) return;
+  var w=WORD_BY_ID[s.list[s.i]];
+  var ok=s.opts[idx].id===w.id;
+  s.answered=true; s.picked=idx;
+  logWord(w.id,ok); save();
+  if(ok) s.ok++; else s.bad++;
+  viewWordQuiz();
+}
+function nextQuiz(){
+  var s=WSESS; if(!s) return;
+  s.i++; s.opts=null; s.optsFor=null; s.answered=false; s.picked=null;
+  if(s.i>=s.list.length) renderWordDone(); else viewWordQuiz();
+}
+function renderWordDone(){
+  var s=WSESS; if(!s){ route('words'); return; }
+  document.getElementById('view').innerHTML=
+   '<div class="wrap"><div class="res"><div class="card" style="text-align:center;padding:38px 20px">'
+   +'<h2 style="margin:0 0 6px">本轮完成 · Session complete</h2>'
+   +'<p class="muted" style="font-size:15px">共 <b>'+s.list.length+'</b> 词 · 记住/答对 <b style="color:var(--green)">'+s.ok+'</b> · 没记住/答错 <b style="color:var(--red)">'+s.bad+'</b></p>'
+   +'<p class="muted">没记住或答错的词已写入错词本「待巩固」；点过「记住了/答对」的词标记为「已记住」但<b>仍永久保留在错词本</b>，只有手动删除才会移除。</p>'
+   +'<div class="row" style="justify-content:center;margin-top:16px">'
+   +'<button class="btn pri" onclick="startWordCards(\''+s.scope+'\')">再背一轮 Cards</button>'
+   +'<button class="btn light" onclick="startWordQuiz(\''+s.scope+'\')">再测一轮 Quiz</button>'
+   +'<button class="btn ghost" onclick="route(\'words\')">回错词本</button>'
+   +'</div></div></div></div>';
+  paintTop();
+}
+
 /* ---------- topbar / toast / routing ---------- */
 function paintTop(){
   paintAcct();
@@ -2134,8 +2477,8 @@ function toast(m){
   t.textContent=m; if(t.classList) t.classList.add('on');
   clearTimeout(t._t); t._t=setTimeout(function(){ if(t.classList) t.classList.remove('on'); },1600);
 }
-var HASHV={home:'#home',ref:'#ref',bank:'#bank',exam:'#exam',preview:'#preview',fav:'#fav',mistakes:'#mistakes',glossary:'#glossary'};
-var HASHROUTE={'#home':'home','#ref':'ref','#bank':'bank','#exam':'exam','#preview':'preview','#fav':'fav','#mistakes':'mistakes','#glossary':'glossary'};
+var HASHV={home:'#home',ref:'#ref',bank:'#bank',exam:'#exam',preview:'#preview',fav:'#fav',mistakes:'#mistakes',glossary:'#glossary',words:'#words'};
+var HASHROUTE={'#home':'home','#ref':'ref','#bank':'bank','#exam':'exam','#preview':'preview','#fav':'fav','#mistakes':'mistakes','#glossary':'glossary','#words':'words'};
 function route(v,arg){
   curView=v;
   if(v!=='exam') examStopClock();
@@ -2147,6 +2490,8 @@ function route(v,arg){
   else if(v==='bank') viewBank(arg); else if(v==='preview') viewPreview();
   else if(v==='fav') viewFav(); else if(v==='mistakes') viewMistakes();
   else if(v==='glossary') viewGlossary(); else if(v==='quiz') viewQuiz();
+  else if(v==='words') viewWordBook();
+  else if(v==='wcards') viewWordCards(); else if(v==='wquiz') viewWordQuiz();
   else if(v==='exam') viewExam();
   else if(v==='res') viewRes(); else viewHome();
   paintTop();
@@ -2247,8 +2592,13 @@ var API={
   bankPickTopic:bankPickTopic, bankPickSub:bankPickSub, bankPickCh:bankPickCh, GROUPS:GROUPS, GROUP_BY_ID:GROUP_BY_ID,
   normAns:normAns, ansEqual:ansEqual, autoGradeable:autoGradeable,
   gradeChoice:gradeChoice, gradeFill:gradeFill, gradeCloze:gradeCloze,
-  normFav:normFav, normMiss:normMiss, emptyStore:emptyStore, logMiss:logMiss, repaired:repaired,
+  normFav:normFav, normMiss:normMiss, normWords:normWords, emptyStore:emptyStore, logMiss:logMiss, repaired:repaired,
   mergeInto:mergeInto, mistakeBook:mistakeBook, overall:overall,
+  wordBook:wordBook, openWords:openWords, wordQueue:wordQueue, logWord:logWord, wordMastered:wordMastered,
+  masterWord:masterWord, reopenWord:reopenWord, toggleWordFlag:toggleWordFlag,
+  startWordCards:startWordCards, startWordQuiz:startWordQuiz, viewWordBook:viewWordBook,
+  viewWordCards:viewWordCards, viewWordQuiz:viewWordQuiz, deleteWord:deleteWord,
+  WORDS:WORDS, wordId:wordId, store:store,
   diag:diag, secStat:diag, weakness:weakness, pickFrom:pickFrom, pickSmart:pickSmart,
   untouchedGroups:untouchedGroups, untouchedSecs:untouchedGroups,
   wrongQueue:wrongQueue, cycleInfo:cycleInfo,
@@ -2306,6 +2656,10 @@ var GLOBAL_HANDLERS={
   viewBank:viewBank, viewRef:viewRef, setBankQ:setBankQ, setBankType:setBankType,
   bankPickCh:bankPickCh, bankPickTopic:bankPickTopic, bankPickSub:bankPickSub,
   setGlossQ:setGlossQ,
+  toggleWordFlag:toggleWordFlag, deleteWordAsk:deleteWordAsk, deleteWord:deleteWord,
+  masterWord:masterWord, reopenWord:reopenWord,
+  startWordCards:startWordCards, startWordQuiz:startWordQuiz,
+  flipCard:flipCard, gradeCard:gradeCard, answerQuiz:answerQuiz, nextQuiz:nextQuiz,
   pvGo:pvGo, pvJump:pvJump, pvStep:pvStep, pvSetCh:pvSetCh, pvSetQ:pvSetQ,
   pvSetTopic:pvSetTopic, pvSetType:pvSetType
 };

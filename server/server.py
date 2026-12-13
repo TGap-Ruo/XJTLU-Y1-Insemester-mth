@@ -249,6 +249,33 @@ def _merge_miss(dst, src):
         }
 
 
+def _clean_words(raw):
+    """错词本 archive: string content-hash keys (w + base36), same row shape
+    as miss.  Keys are NOT numeric, so _clean_miss cannot be reused directly."""
+    out = {}
+    if isinstance(raw, dict):
+        for k, v in list(raw.items())[:MAX_ITEMS]:
+            key = str(k)
+            if not (4 <= len(key) <= 40) or not key.replace("_", "").isalnum():
+                continue
+            row = _miss_row(v)
+            if row:
+                out[key] = row
+    return out
+
+
+def _merge_words(dst, src):
+    for k, b in (src or {}).items():
+        a = dst.get(k) or {}
+        dst[k] = {
+            "n": max(int(a.get("n") or 0), int(b.get("n") or 0)),
+            "first": min(a.get("first") or b.get("first") or 0, b.get("first") or 0),
+            "last": max(a.get("last") or 0, b.get("last") or 0),
+            "rep": bool(a.get("rep") or b.get("rep")),
+            "repAt": max(a.get("repAt") or 0, b.get("repAt") or 0),
+        }
+
+
 def clean_progress(payload):
     """Keep only the shape the app actually writes."""
     if not isinstance(payload, dict):
@@ -310,7 +337,7 @@ def clean_progress28(payload):
     """
     if not isinstance(payload, dict):
         payload = {}
-    out = {"h": {}, "streak": 0, "best": 0, "fav": {}, "miss": {}}
+    out = {"h": {}, "streak": 0, "best": 0, "fav": {}, "miss": {}, "words": {}}
     raw = payload.get("h")
     if isinstance(raw, dict):
         for k, v in list(raw.items())[:MAX_ITEMS]:
@@ -342,6 +369,7 @@ def clean_progress28(payload):
                 continue
             out["fav"][key] = val
     out["miss"] = _clean_miss(payload.get("miss"))
+    out["words"] = _clean_words(payload.get("words"))
     for field in ("streak", "best"):
         try:
             out[field] = max(0, int(payload.get(field) or 0))
@@ -356,7 +384,7 @@ def merge28(old, new):
     newer answer; fav keeps the larger magnitude, miss only grows, and
     streak/best take the max.  Only the _h_ts/_fav_int/_merge_miss helpers are
     shared with 026, never merge() itself."""
-    out = {"h": {}, "streak": 0, "best": 0, "fav": {}, "miss": {}}
+    out = {"h": {}, "streak": 0, "best": 0, "fav": {}, "miss": {}, "words": {}}
     for src in (old or {}, new or {}):
         for k, v in (src.get("h") or {}).items():
             prev = out["h"].get(k)
@@ -381,6 +409,7 @@ def merge28(old, new):
                 if cur is None or abs(val) >= abs(cur):
                     out["fav"][key] = val
         _merge_miss(out["miss"], src.get("miss"))
+        _merge_words(out["words"], src.get("words"))
     return out
 
 
