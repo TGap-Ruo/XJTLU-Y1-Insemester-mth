@@ -1726,8 +1726,15 @@ class App(BaseHTTPRequestHandler):
         ctype = MIME.get(ext) or mimetypes.guess_type(full)[0] or "application/octet-stream"
         etag = '"%x-%x"' % (int(st.st_mtime), st.st_size)
 
-        if path.startswith(("/q/", "/pq/", "/katex/")):
+        if path.startswith("/katex/"):
+            # webfonts never change under the same file name
             cache = "public, max-age=2592000, immutable"
+        elif path.startswith(("/q/", "/pq/")):
+            # Crops keep their file name when they are re-rendered (q360.png is
+            # always question 360), so "immutable" served a stale, blurry or
+            # cut-off copy for a month.  Revalidate every time; the ETag makes
+            # it a cheap 304 unless the file really changed.
+            cache = "no-cache"
         elif ext in (".html",) or path in ("/bank.js", "/app.css") or path.startswith("/img/"):
             # The question bank is generated data and may be edited without a
             # page rebuild; never let a stale copy survive a day in a browser.
